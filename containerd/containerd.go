@@ -357,6 +357,11 @@ func (d *Driver) createContainer(containerConfig *ContainerConfig, config *TaskC
 		opts = append(opts, oci.WithMounts(mounts))
 	}
 
+	// Inherit kernel-lockable parent mount options (such as nosuid, nodev,
+	// noexec, and atime flags) on bind mounts that require a remount so runc
+	// does not fail with EPERM inside user namespaces (e.g. Incus containers).
+	opts = append(opts, withInheritedBindMountOptions(d.logger))
+
 	// nomad use CNI plugins e.g bridge to setup a network (and network namespace) for the container.
 	// CNI plugins need to be installed under /opt/cni/bin.
 	// network namespace is created at /var/run/netns/<id>.
