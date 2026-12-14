@@ -1,0 +1,115 @@
+name: CI & Release (burble.dn42)
+
+on:
+  push:
+    branches:
+      - burble.dn42
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - burble.dn42
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Integration Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run containerd-driver integration tests
+        run: |
+          sudo modprobe bridge
+          mkdir -p /home/runner/go/src/github.com/hashistack4u
+          ln -s "${GITHUB_WORKSPACE}" /home/runner/go/src/github.com/hashistack4u/nomad-driver-containerd
+          cd /home/runner/go/src/github.com/hashistack4u/nomad-driver-containerd
+          make test
+
+  build:
+    name: Build (linux/amd64)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="burble.dn42-${GITHUB_SHA::7}"
+          fi
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build linux/amd64 binary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          GOOS=linux GOARCH=amd64 go build \
+            -trimpath \
+            -ldflags "-s -w -X github.com/hashistack4u/nomad-driver-containerd/containerd.PluginVersion=${VERSION}" \
+            -o containerd-driver .
+          chmod +x containerd-driver
+
+      - name: Verify binary version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ACTUAL="$(./containerd-driver --version)"
+          EXPECTED="containerd-driver ${VERSION}"
+          echo "Binary reports: ${ACTUAL}"
+          if [[ "${ACTUAL}" != "${EXPECTED}" ]]; then
+            echo "Expected '${EXPECTED}', got '${ACTUAL}'" >&2
+            exit 1
+          fi
+
+      - name: Generate checksum
+        run: sha256sum containerd-driver > containerd-driver.sha256
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: containerd-driver-linux-amd64
+          path: |
+            containerd-driver
+            containerd-driver.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [test, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: containerd-driver-linux-amd64
+
+      - name: Verify checksum
+        run: sha256sum -c containerd-driver.sha256
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes \
+            containerd-driver \
+            containerd-driver.sha256

@@ -46,10 +46,6 @@ const (
 	// identifying plugin binaries fingerprinted by the client
 	PluginName = "containerd-driver"
 
-	// PluginVersion allows the client to identify and use newer versions of
-	// an installed plugin
-	PluginVersion = "v0.9.5-beta1"
-
 	// fingerprintPeriod is the interval at which the plugin will send
 	// fingerprint responses
 	fingerprintPeriod = 30 * time.Second
@@ -62,6 +58,11 @@ const (
 )
 
 var (
+	// PluginVersion allows the client to identify and use newer versions of
+	// an installed plugin. Defined as a var so CI can inject the build/tag
+	// version via -ldflags "-X ...".
+	PluginVersion = "v0.9.5-beta1"
+
 	// pluginInfo describes the plugin
 	pluginInfo = &base.PluginInfoResponse{
 		Type:              base.PluginTypeDriver,
